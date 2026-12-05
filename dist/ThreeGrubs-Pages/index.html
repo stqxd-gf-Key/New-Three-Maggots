@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>三个蛆行动 · OPERATION THREE GRUBS</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="icon" type="image/x-icon" href="favicon.ico">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<!-- ================= 账号登录 / 注册 ================= -->
+<div id="auth-overlay" class="auth-overlay show">
+  <div class="auth-shell">
+    <div class="auth-brand">
+      <div class="auth-logo">3G</div>
+      <div>
+        <b>三个蛆行动</b>
+        <small>OPERATION THREE GRUBS · 特勤档案</small>
+      </div>
+    </div>
+    <div class="auth-card">
+      <div class="auth-tabs">
+        <button type="button" data-auth-mode="login" class="active">登录</button>
+        <button type="button" data-auth-mode="register">注册</button>
+      </div>
+      <h2 id="auth-title">登录账号</h2>
+      <p id="auth-lead" class="auth-lead">登录后虫币与战绩自动同步；没有账号可先注册。</p>
+      <form id="auth-form" autocomplete="on">
+        <label class="auth-field">
+          <span>账号</span>
+          <input id="auth-user" name="username" maxlength="16" autocomplete="username" placeholder="2–16 位中英文 / 数字 / 下划线" required>
+        </label>
+        <label class="auth-field">
+          <span>密码</span>
+          <input id="auth-pass" name="password" type="password" maxlength="32" autocomplete="current-password" placeholder="4–32 位" required>
+        </label>
+        <label class="auth-field" id="auth-pass2-wrap" hidden>
+          <span>确认密码</span>
+          <input id="auth-pass2" type="password" maxlength="32" autocomplete="new-password" placeholder="再输一次">
+        </label>
+        <div id="auth-error" class="auth-error"></div>
+        <button id="auth-submit" class="btn btn-primary auth-submit" type="submit">登录</button>
+      </form>
+      <div class="auth-actions">
+        <button id="auth-guest" type="button" class="btn btn-ghost">游客进入</button>
+        <button id="auth-logout" type="button" class="btn btn-ghost" hidden>退出登录</button>
+        <button id="auth-admin" type="button" class="auth-link">管理员入口</button>
+      </div>
+      <div id="auth-cloud" class="auth-cloud"></div>
+    </div>
+    <div class="auth-foot">账号密码仅以哈希上传</div>
+  </div>
+</div>
+
+<!-- ================= 管理员面板 ================= -->
+<div id="admin-overlay" class="admin-overlay">
+  <div class="admin-card">
+    <header class="admin-head">
+      <div><b>管理员模式</b><small>玩家账号信息</small></div>
+      <button id="admin-close" class="admin-close" type="button">✕</button>
+    </header>
+    <div id="admin-gate" class="admin-gate">
+      <p>输入管理员代码查看玩家账号。代码只用于本次验证，不会保存在本地。</p>
+      <div class="admin-gate-row">
+        <input id="admin-code" type="password" maxlength="32" placeholder="管理员代码" autocomplete="off">
+        <button id="admin-enter" class="btn btn-primary" type="button">进入</button>
+      </div>
+      <div id="admin-error" class="auth-error"></div>
+    </div>
+    <div id="admin-list" hidden>
+      <div class="admin-tools">
+        <span>账号总数 <b id="admin-count">0</b></span>
+        <button id="admin-refresh" class="btn btn-ghost" type="button">刷新</button>
+      </div>
+      <div class="admin-table-wrap">
+        <table class="admin-table">
+          <thead>
+            <tr><th>账号</th><th>虫币</th><th>行动</th><th>撤离</th><th>击杀</th><th>注册时间</th><th>最近登录</th></tr>
+          </thead>
+          <tbody id="admin-rows"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 标题画面 ================= -->
+<section id="screen-title" class="screen active">
+  <canvas id="title-canvas"></canvas>
+  <div class="title-scrim"></div>
+  <div class="title-content">
+    <div class="title-kicker"><span class="dot"></span>地下王国 · 特勤处机密档案 / 等级 Ⅶ</div>
+    <h1 class="game-title" data-text="三个蛆行动"><span>三</span><span>个</span><span>蛆</span><span>行</span><span>动</span></h1>
+    <div class="title-sub">O P E R A T I O N &nbsp; T H R E E &nbsp; G R U B S</div>
+    <p class="title-tag">三条蛆，一次进去一条。<br>带得走的，才算你的。</p>
+    <div class="title-actions">
+      <button id="btn-start" class="btn btn-primary btn-lg"><span class="btn-mark">▶</span> 进入行动准备</button>
+      <button id="btn-title-help" class="btn btn-ghost">操作说明</button>
+    </div>
+    <div class="title-footer">
+      <span id="title-save-info">档案：未建立</span>
+      <span class="sep">/</span>
+      <span>v1.0 · 致敬《三角洲行动》</span>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 行动准备（大厅） ================= -->
+<section id="screen-hangar" class="screen">
+  <div class="hangar-bg"></div>
+
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">3G</div>
+      <div class="brand-text">
+        <b>三个蛆行动</b>
+        <small>特勤处 · 危险行动</small>
+      </div>
+    </div>
+    <div class="topbar-stats">
+      <div class="stat-chip credit-chip" id="credit-chip" title="点击切换精确 / 缩写"><span class="stat-ico">◈</span><b id="hangar-credits">0</b><small>虫币</small></div>
+      <div class="stat-chip" title="战备 = 武器 + 护甲 + 战术配件的总价值，达到地图准入才能进场"><span class="stat-ico gear">▣</span><b id="hangar-gear">0</b><small>战备</small></div>
+      <div class="stat-chip" title="累计撤离"><span class="stat-ico up">↗</span><b id="hangar-raids">0</b><small>撤离 / 行动</small></div>
+      <div class="stat-chip" title="总收益"><span class="stat-ico">✦</span><b id="hangar-total">0</b><small>总收益</small></div>
+    </div>
+    <div class="topbar-actions">
+      <button class="icon-btn" id="btn-hangar-fullscreen">全屏</button>
+      <button class="icon-btn" id="btn-mute">音效 开</button>
+      <button class="icon-btn" id="btn-hangar-market">交易行</button>
+      <button class="icon-btn" id="btn-hangar-coop">联机</button>
+      <button class="icon-btn" id="btn-hangar-stash">仓库</button>
+      <button class="icon-btn" id="btn-hangar-shop">军械处</button>
+      <button class="icon-btn" id="btn-hangar-gear">装备</button>
+ <button class="icon-btn" id="btn-hangar-mod">改枪台</button>
+      <button class="icon-btn" id="btn-hangar-theme" title="切换背景颜色">换色</button>
+      <button class="icon-btn" id="btn-hangar-redeem">兑换码</button>
+      <button class="icon-btn" id="btn-hangar-help">操作</button>
+      <button class="icon-btn danger" id="btn-hangar-reset" title="重置档案">重置</button>
+    </div>
+  </header>
+
+  <div class="hangar-grid">
+    <!-- 三角洲式：竖屏大厅主体 -->
+    <div class="dh-hero">
+      <div class="dh-hero-top">
+        <div class="dh-res">
+          <div class="dh-res-item" id="dh-credits" title="点击切换精确 / 缩写"><i>◈</i><b id="hangar-credits">0</b></div>
+          <div class="dh-res-item"><i>▣</i><b id="hangar-gear">0</b><span>战备</span></div>
+          <div class="dh-res-item"><i>↗</i><b id="hangar-raids">0</b><span>撤离</span></div>
+        </div>
+        <button class="dh-model-btn" id="btn-model">模型</button>
+      </div>
+
+      <div class="dh-title">
+        <span class="dh-kicker">OPERATION / 特勤处</span>
+        <b>行动准备</b>
+      </div>
+
+      <div class="dh-operators" id="worm-cards"></div>
+      <div id="squad-extra" class="squad-extra dh-extra"></div>
+
+      <div class="dh-section">
+        <div class="dh-sec-head"><span>目标区域</span><em id="dh-map-note">选择战区</em></div>
+        <div id="map-list" class="map-list dh-maps"></div>
+        <div id="map-brief" class="map-brief"></div>
+      </div>
+
+      <div class="dh-section">
+        <div class="dh-sec-head"><span>行动模式</span><em>难度与规则</em></div>
+        <div class="difficulty-row" id="mode-row">
+          <div class="diff-btns">
+            <button class="diff-btn mode-btn active" data-mode="normal">常规</button>
+            <button class="diff-btn mode-btn" data-mode="knife">跑刀</button>
+          </div>
+        </div>
+        <div class="difficulty-row" id="difficulty-row">
+          <div class="diff-btns">
+            <button class="diff-btn" data-diff="0">常规</button>
+            <button class="diff-btn" data-diff="1">危险</button>
+            <button class="diff-btn" data-diff="2">绝密</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="dh-section">
+        <div class="dh-sec-head"><span>行前准备</span><em id="prep-note">保险箱默认开启</em></div>
+        <div id="loadout-list" class="loadout-list"></div>
+      </div>
+
+      <div class="dh-section">
+        <div class="dh-sec-head"><span>仓库战利品</span><em>出售换虫币</em></div>
+        <div id="stash-list" class="stash-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <footer class="hangar-footer dh-footer">
+    <div class="dh-deploy-side">
+      <div class="dh-deploy-map" id="deploy-map-name">—</div>
+      <div class="dh-deploy-meta" id="deploy-meta">选择行动区域</div>
+    </div>
+    <button class="dh-deploy-btn" id="btn-deploy">
+      <span class="dh-deploy-label">开始行动</span>
+      <span class="dh-deploy-sub" id="dh-deploy-sub">单人渗透</span>
+    </button>
+  </footer>
+</section>
+
+<!-- ================= 行动中 HUD ================= -->
+<section id="screen-raid" class="screen">
+  <canvas id="game-canvas"></canvas>
+  <div class="raid-vignette"></div>
+  <div id="raid-damage" class="raid-damage"></div>
+
+  <div class="hud-top">
+    <div class="hud-objective">
+      <div class="obj-kicker">当前行动 <span id="hud-map"></span> · <span id="hud-diff"></span><span id="hud-mode"></span> <span id="hud-stat"></span></div>
+      <div class="obj-text" id="hud-objective">搜集物资，找到撤离点并撤离。</div>
+      <div class="obj-contract" id="hud-contract"></div>
+      <div class="hud-keys">
+        <span><kbd data-bind="move">WASD</kbd>移动</span><span><kbd>左键</kbd>射击</span><span><kbd data-bind="reload">R</kbd>换弹</span><span><kbd data-bind="ability">Shift</kbd>技能</span><span><kbd data-bind="grenade">G</kbd>手雷</span><span><kbd data-bind="interact">E</kbd>搜刮</span><span><kbd data-bind="extract">F</kbd>撤离</span><span><kbd data-bind="inventory">Tab</kbd>清单</span>
+      </div>
+    </div>
+    <div class="hud-timer-wrap">
+      <div class="timer-label">行动剩余</div>
+      <div class="hud-timer" id="hud-timer">05:00</div>
+      <div class="timer-bar"><i id="hud-timer-bar"></i></div>
+    </div>
+    <div class="hud-loot">
+      <div class="loot-label">已搜刮价值</div>
+      <div class="loot-value" id="hud-loot">◇ 0</div>
+      <div class="loot-sub" id="hud-loot-count">0 件物资 · 0 kg</div>
+    </div>
+  </div>
+
+  <div class="hud-left" style="display:none">
+    <div class="squad-strip" id="hud-squad" style="display:none"></div>
+    <div class="hud-keys">
+      <div><kbd data-bind="move">WASD</kbd> 移动 <kbd>鼠标</kbd> 瞄准 <kbd>左键</kbd> 射击</div>
+      <div><kbd data-bind="reload">R</kbd> 换弹 <kbd data-bind="grenade">G</kbd> 手雷 <kbd data-bind="ability">Shift</kbd> 技能 <kbd data-bind="medkit">1</kbd>/<kbd data-bind="smoke">2</kbd> 医疗/烟雾</div>
+      <div><kbd data-bind="interact">E</kbd> 搜刮 / 交互 <kbd data-bind="extract">F</kbd> 撤离 <kbd data-bind="inventory">Tab</kbd> 物资清单</div>
+    </div>
+  </div>
+
+  <div class="hud-right">
+    <button class="hud-btn" id="btn-fullscreen" title="全屏 / 退出全屏（Alt+Enter）">全屏</button>
+    <div class="minimap-wrap">
+      <canvas id="minimap" width="220" height="160"></canvas>
+      <div class="minimap-label">TAC-MAP</div>
+    </div>
+    <div class="extract-box" id="extract-box">
+      <div class="extract-title">撤离点</div>
+      <div class="extract-dist" id="extract-dist">—</div>
+      <div class="extract-bar"><i id="extract-progress"></i></div>
+      <div class="extract-hint" id="extract-hint">进入撤离区后按住 F</div>
+    </div>
+  </div>
+
+  <div class="hud-bottom">
+    <div class="hp-wrap">
+      <div class="worm-tag" id="hud-worm-name">老绿 · 突击手</div>
+      <div class="hp-bar">
+        <i class="hp-fill" id="hud-hp"></i>
+        <i class="armor-fill" id="hud-armor"></i>
+        <span class="hp-text" id="hud-hp-text">100 / 100</span>
+      </div>
+      <div class="ability-wrap">
+        <div class="ability" id="hud-ability"><span class="ab-key">SHIFT</span><span class="ab-name" id="hud-ability-name">战地急救</span><i class="ab-cd" id="hud-ability-cd"></i></div>
+        <div class="grenade" id="hud-grenade">✹ <b id="hud-grenade-n">0</b></div>
+      </div>
+    </div>
+    <div class="ammo-wrap">
+      <div class="weapon-name" id="hud-weapon">AR-77「钻地虎」</div>
+      <div class="ammo-line"><b id="hud-mag">30</b><span class="slash">/</span><span id="hud-reserve">210</span></div>
+      <div class="reload-hint" id="hud-reload">按 R 换弹</div>
+    </div>
+  </div>
+
+  <div class="boss-bar" id="boss-bar">
+    <div class="boss-name" id="boss-name">母巢守卫</div>
+    <div class="boss-hp"><i id="boss-hp"></i></div>
+  </div>
+
+  <div class="event-feed" id="event-feed"></div>
+  <div class="center-toast" id="center-toast"></div>
+  <div class="channel-ui" id="channel-ui">
+    <div class="channel-ring"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="44" class="cr-bg"/><circle cx="50" cy="50" r="44" class="cr-fg" id="cr-fg"/></svg><b id="channel-num">5</b></div>
+    <div class="channel-text">撤离读秒中 · 保持在撤离区</div>
+  </div>
+  <div class="interact-hint" id="interact-hint"><kbd data-bind="interact">E</kbd><span id="interact-text">搜刮</span></div>
+  <div class="subtitle" id="subtitle"></div>
+  <div class="crosshair" id="crosshair"><i class="ch-dot"></i><i class="ch-l"></i><i class="ch-r"></i><i class="ch-t"></i><i class="ch-b"></i></div>
+  <div class="raid-paused-overlay" id="raid-paused">
+    <div class="pause-card">
+      <h2>行动暂停</h2>
+      <p>按 <kbd>ESC</kbd> 继续 · 数据不会保存，直到撤离成功。</p>
+      <div class="pause-btns">
+        <button class="btn btn-primary" id="btn-resume">继续行动</button>
+        <button class="btn btn-ghost" id="btn-abandon">放弃行动（返回准备）</button>
+      </div>
+    </div>
+  </div>
+  <div class="inventory-overlay" id="inventory-overlay">
+    <div class="inv-card">
+      <div class="inv-head"><b>物资清单</b><span id="inv-total">合计 ◇ 0</span></div>
+      <div class="inv-grid" id="inv-grid"></div>
+      <div class="inv-foot"><span class="pc-only">按 <kbd>Tab</kbd> 关闭</span><button class="btn btn-primary inv-close" id="btn-inv-close" type="button">关闭清单</button> · 撤离成功后可折算为虫币</div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 结算 ================= -->
+<section id="screen-result" class="screen">
+  <div class="result-card">
+    <div class="result-banner" id="result-banner">撤离成功</div>
+    <div class="result-sub" id="result-sub">OPERATION COMPLETE</div>
+
+    <div class="result-main">
+      <div class="result-stats" id="result-stats"></div>
+      <div class="result-loot">
+        <div class="rl-head">战利品清单 <span id="rl-total"></span></div>
+        <div class="rl-list" id="result-loot-list"></div>
+      </div>
+    </div>
+
+    <div class="result-flavor" id="result-flavor"></div>
+
+    <div class="result-actions">
+      <button class="btn btn-primary" id="btn-result-continue"><span class="btn-mark">▶</span> 返回行动准备</button>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 通用弹层 ================= -->
+<div id="modal" class="modal">
+  <div class="modal-card">
+    <div class="modal-head"><b id="modal-title">标题</b><button class="modal-x" id="modal-close">✕</button></div>
+    <div class="modal-body" id="modal-body"></div>
+  </div>
+</div>
+
+<div id="tooltip" class="tooltip"></div>
+
+<div class="tutorial" id="tutorial">
+  <div class="tut-card">
+    <div class="tut-head"><span>新手引导</span><b id="tut-step">1/4</b></div>
+    <div class="tut-title" id="tut-title"></div>
+    <div class="tut-text" id="tut-text"></div>
+    <div class="tut-actions">
+      <button class="btn btn-primary" id="tut-next">下一步</button>
+      <button class="btn btn-ghost" id="tut-skip">跳过</button>
+    </div>
+  </div>
+</div>
+
+<script src="js/compat.js"></script>
+<script src="js/util.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/data.js"></script>
+<script src="js/gear.js"></script>
+<script src="js/mod.js"></script>
+<script src="js/render.js"></script>
+<script src="js/mapgen.js"></script>
+<script src="js/entity.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/gear-ui.js"></script>
+<script src="js/mod-ui.js"></script>
+<script src="js/game.js"></script>
+<script src="js/cloud.js"></script>
+<script src="js/auth.js"></script>
+<script src="js/coop.js"></script>
+<script src="js/mobile.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
