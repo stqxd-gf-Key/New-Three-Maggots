@@ -1,0 +1,58 @@
+# =========================================================
+#  《三个蛆行动》.gitignore
+#  原则：只提交手写源码，所有可再生成的东西都不入库
+# =========================================================
+
+# ---- 系统与编辑器 ----
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log
+.vscode/
+.idea/
+*.swp
+
+# ---- 依赖 ----
+node_modules/
+package-lock.json
+pnpm-lock.yaml
+
+# ---- 构建时可再生成的中间产物 ----
+# WebView2 SDK 和 nuget 包：跑 build\fetch-webview2.ps1 会重新下载
+build/webview2sdk/
+build/webview2.nupkg
+# Babel 工具链：跑 build\transpile-es5.js 时按需安装
+build/babeltool/
+# ES5 产物：每次构建自动生成
+build/es5/
+# C++ 编译中间产物
+build/*.obj
+build/*.res
+build/*.pdb
+build/*.ilk
+build/cpp_files.h
+build/cpp_resources.rc
+build/cpp_files.h.bak
+build/shell-payload.bin
+build/BuildInfo.g.cs
+build/linux-stage/
+
+# ---- 产物目录 ----
+dist/
+
+# ---- 与游戏无关的第三方程序（误放进来的，体积巨大）----
+JianyingPro/
+BcutBilibili/
+
+# ---- 杂项压缩包（发布包走 GitHub Releases，不入库）----
+/*.zip
+
+# ---- 大文件保险：GitHub 单文件上限 100 MB ----
+*.onnx
+*.pt
+*.pth
+*.safetensors
+*.gguf
+*.nupkg
+build/*.dll
+build/*.lib
