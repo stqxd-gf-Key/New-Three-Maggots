@@ -17,3 +17,7 @@
 至于源代码如何编译？https://cn.bing.com（或者 www.bing.com）可以给你许多帮助，不过你都用GitHub了，对你来说应该不是什么难事，实在不行打开 chat.deepseek.com 然后注册登录提问一气呵成
 
 在此账号只会发布v0.2.4之后的版本，谢谢！
+
+没错，我是xuboran-is-gay，等等，他之前都宣传过我的，这次居然不宣传？看清你了
+
+我做的暗**蛆**突围仓库地址是https://github.com/xuboran-is-gay/Dark-Maggot-Breakout，记得来体验，有关这个游戏去看这个游戏的README.md，我就不多说了
