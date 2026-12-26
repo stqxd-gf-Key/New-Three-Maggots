@@ -1,5 +1,5 @@
 /* =========================================================
-   auth.js — 注册 / 登录 / 管理员模式
+   auth.js — 注册 / 登录 / 记住密码 / 自动登录 / 管理员模式
    ========================================================= */
 'use strict';
 
@@ -59,6 +59,10 @@ const Auth = {
   _syncTimer: 0,
   _adminKey: '',
   _justMerged: 0,
+  _autoTried: false,
+
+  REMEMBER_KEY: 'three_grubs_remember_v1',
+  _REMEMBER_XOR: 'ThreeGrubs|remember|2026',
 
   $(s) { return document.querySelector(s); },
 
@@ -79,6 +83,7 @@ const Auth = {
     this.passInput = this.$('#auth-pass');
     this.pass2 = this.$('#auth-pass2');
     this.pass2Wrap = this.$('#auth-pass2-wrap');
+    this.remember = this.$('#auth-remember');
     this.err = this.$('#auth-error');
     this.submitBtn = this.$('#auth-submit');
     this.cloudLabel = this.$('#auth-cloud');
@@ -98,6 +103,17 @@ const Auth = {
     this.$('#auth-guest').addEventListener('click', () => this.guest());
     const logoutBtn = this.$('#auth-logout');
     if (logoutBtn) logoutBtn.addEventListener('click', () => this.logout());
+    if (this.remember) {
+      this.remember.addEventListener('change', () => {
+        if (!this.remember.checked) this.clearRemember();
+      });
+    }
+    const hangarLogout = this.$('#btn-hangar-logout');
+    if (hangarLogout) {
+      hangarLogout.addEventListener('click', () => {
+        if (this.user) this.logout();
+      });
+    }
     this.$('#auth-admin').addEventListener('click', () => this.openAdmin());
     this.$('#admin-close').addEventListener('click', () => this.closeAdmin());
     this.$('#admin-enter').addEventListener('click', () => this.adminEnter());
@@ -116,8 +132,111 @@ const Auth = {
       this.cloudLabel.classList.add('offline');
     }
     this.updateModeUI();
+    this.prefillRemember();
+    this.updateLogoutBtn();
     this.show();
     setTimeout(() => this.userInput.focus(), 80);
+    const self = this;
+    this.tryToyAutoEnter().then(function (entered) {
+      if (entered || self.user) return;
+      self.tryAutoLogin();
+    });
+  },
+
+  /* ---------------- 记住密码 ---------------- */
+  loadRemember() {
+    try {
+      const raw = localStorage.getItem(this.REMEMBER_KEY);
+      if (!raw || raw.indexOf('REM1:') !== 0) return null;
+      const bytes = b64ToBytes(raw.slice(5));
+      xorBytes(bytes, this._REMEMBER_XOR);
+      const o = JSON.parse(new TextDecoder().decode(bytes));
+      if (o && typeof o.u === 'string' && typeof o.p === 'string' && o.u && o.p) {
+        return { u: o.u, p: o.p };
+      }
+    } catch (e) { }
+    return null;
+  },
+  saveRemember(username, password) {
+    try {
+      const bytes = new TextEncoder().encode(JSON.stringify({ u: username, p: password }));
+      xorBytes(bytes, this._REMEMBER_XOR);
+      localStorage.setItem(this.REMEMBER_KEY, 'REM1:' + bytesToB64(bytes));
+    } catch (e) { }
+  },
+  clearRemember() {
+    try { localStorage.removeItem(this.REMEMBER_KEY); } catch (e) { }
+  },
+  prefillRemember() {
+    if (!this.userInput || !this.passInput) return;
+    const r = this.loadRemember();
+    if (!r) {
+      if (this.remember) this.remember.checked = false;
+      return;
+    }
+    if (!this.userInput.value) this.userInput.value = r.u;
+    if (!this.passInput.value) this.passInput.value = r.p;
+    if (this.remember) this.remember.checked = true;
+  },
+
+  /** 大厅「退出登录」按钮：只在登录了账号时显示 */
+  updateLogoutBtn() {
+    const b = document.getElementById('btn-hangar-logout');
+    if (b) b.hidden = !this.user;
+  },
+
+  /**
+   * B 站 App 内：用 Toy SDK 的 getUserProfile 免账号进入，不再弹注册登录框。
+   * Web 端 / 本地环境 SDK 不可用，静默跳过，保持原有登录流程。
+   * 返回 true 表示已在 App 内免账号进入（不再走记住密码自动登录）。
+   */
+  async tryToyAutoEnter() {
+    try {
+      // B 站环境（App 内 + 网页端）都要点亮充电 / 三连入口；
+      // 是否免账号由 ToyPlatform 自己判断（只有 App 内才会收掉登录框）。
+      if (window.ToyPlatform) {
+        await ToyPlatform.init().catch(function () { });
+      }
+      if (!window.ToyPlatform || !ToyPlatform.onBilibili) return false;
+      const ok = await ToyPlatform.autoEnter();
+      if (ok) { this.hide(); return true; }
+    } catch (e) { /* 端能力失败一律按普通浏览器处理 */ }
+    return false;
+  },
+
+  /** 启动时按记住的账号密码自动登录（同一页面会话只尝试一次） */
+  async tryAutoLogin() {
+    if (this._autoTried || this.user) return;
+    this._autoTried = true;
+    const r = this.loadRemember();
+    if (!r) return;
+    const username = r.u, password = r.p;
+    this.mode = 'login';
+    document.querySelectorAll('[data-auth-mode]').forEach(b => {
+      b.classList.toggle('active', b.dataset.authMode === 'login');
+    });
+    this.updateModeUI();
+    this.userInput.value = username;
+    this.passInput.value = password;
+    if (this.remember) this.remember.checked = true;
+    this.clearError();
+    this.submitBtn.disabled = true;
+    const old = this.submitBtn.textContent;
+    this.submitBtn.textContent = '自动登录中…';
+    try {
+      const hash = await this.hash(username, password);
+      const res = await Cloud.login(username, hash);
+      if (!res || !res.ok) {
+        this.showError('自动登录失败：' + ((res && res.msg) || '账号操作失败') + '，请重新登录');
+        return;
+      }
+      this._applyLogin(res, username, password, hash, false, true);
+    } catch (e) {
+      this.showError('自动登录失败：' + (e.message || '网络错误') + '，请手动登录');
+    } finally {
+      this.submitBtn.disabled = false;
+      this.submitBtn.textContent = old;
+    }
   },
 
   show() {
@@ -125,11 +244,14 @@ const Auth = {
     this.clearError();
     const lo = this.$('#auth-logout');
     if (lo) lo.hidden = !this.user;
+    this.updateLogoutBtn();
     if (this.user && this.user.username) {
       this.userInput.value = this.user.username;
       this.setMode('login');
       this.showError('当前已登录：' + this.user.username + '（可直接切换其他账号）');
       this.err.classList.remove('show');
+    } else {
+      this.prefillRemember();
     }
   },
   hide() { this.overlay.classList.remove('show'); },
@@ -178,7 +300,8 @@ const Auth = {
     if (password.length < 4 || password.length > 32) {
       return this.showError('密码需 4–32 位');
     }
-    if (this.mode === 'register' && password !== this.pass2.value) {
+    const isReg = this.mode === 'register';
+    if (isReg && password !== this.pass2.value) {
       return this.showError('两次输入的密码不一致');
     }
 
@@ -187,25 +310,35 @@ const Auth = {
     this.submitBtn.textContent = '连接中…';
     try {
       const hash = await this.hash(username, password);
-      const r = this.mode === 'register'
+      const r = isReg
         ? await Cloud.register(username, hash)
         : await Cloud.login(username, hash);
       if (!r || !r.ok) {
         this.showError((r && r.msg) || '账号操作失败');
         return;
       }
-      this.user = { username: r.profile.username, hash };
-      this.mergeProfile(r.profile);
-      try { localStorage.setItem('three_grubs_last_user', r.profile.username.toLowerCase()); } catch (e) { }
-      this.hide();
-      this.clearError();
-      this.passInput.value = ''; this.pass2.value = '';
-      if (window.UI && Game.state === 'title') UI.toastModal('登录成功', '欢迎，' + this.user.username + '。虫币和战绩会在后台同步到' + (Cloud.isCloud ? '云端。' : '本地演示存储。'));
+      this._applyLogin(r, username, password, hash, isReg, false);
     } catch (e) {
       this.showError(e.message || '登录失败');
     } finally {
       this.submitBtn.disabled = false;
       this.submitBtn.textContent = old;
+    }
+  },
+
+  /** 登录 / 注册（含自动登录）成功后统一落盘：写 user、合并存档、处理记住密码、关弹窗 */
+  _applyLogin(r, username, password, hash, isReg, auto) {
+    this.user = { username: r.profile.username, hash };
+    this.mergeProfile(r.profile, isReg);
+    try { localStorage.setItem('three_grubs_last_user', r.profile.username.toLowerCase()); } catch (e) { }
+    if (this.remember && this.remember.checked) this.saveRemember(username, password);
+    else if (!auto) this.clearRemember();
+    this.hide();
+    this.clearError();
+    this.passInput.value = ''; this.pass2.value = '';
+    this.updateLogoutBtn();
+    if (!auto && window.UI && Game.state === 'title') {
+      UI.toastModal('登录成功', '欢迎，' + this.user.username + '。虫币和战绩会在后台同步到' + (Cloud.isCloud ? '云端。' : '本地演示存储。'));
     }
   },
 
@@ -235,9 +368,10 @@ const Auth = {
   },
 
   /** 登录 / 注册成功后决定本机当前存档 */
-  mergeProfile(p) {
+  mergeProfile(p, isRegister) {
     const def = SAVE_DEFAULT();
-    const isRegister = this.mode === 'register';
+    if (isRegister === undefined) isRegister = this.mode === 'register';
+    isRegister = !!isRegister;
     const owner = this.ownerKey();
     const prev = Game.save || def;
     const prevOwner = prev.owner || 'local';
@@ -302,7 +436,7 @@ const Auth = {
     }
   },
 
-  /** 退出登录：把当前存档归档到它自己的钥匙下，再切回未登录档案 */
+  /** 退出登录：把当前存档归档到它自己的钥匙下，再切回未登录档案（记住的账号密码保留，下次启动自动登录） */
   logout(silent) {
     if (Game.save) Store.archivePut(Game.save.owner || 'local', JSON.parse(JSON.stringify(Game.save)));
     this.user = null;
@@ -326,6 +460,7 @@ const Auth = {
     this.user = null;
     this.hide();
     this.clearError();
+    this.updateLogoutBtn();
     if (window.UI) UI.toastModal('游客模式', '游客存档单独保存在本机，不参与任何账号；注册或登录后会切换到对应账号的存档。');
   },
 

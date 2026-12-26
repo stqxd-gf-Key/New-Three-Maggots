@@ -42,7 +42,8 @@ const SAVE_DEFAULT = () => ({
   unlockedMaps: ['pipes'],
   stats: { raids: 0, extracts: 0, kills: 0, earned: 0, loot: 0, best: 0, bossKills: 0 },
   welcomed: false,
-  lastMap: 0, lastDiff: 0
+  lastMap: 0, lastDiff: 0,
+  noticesClosed: []
 });
 
 const Game = {
@@ -104,6 +105,8 @@ const Game = {
     // 同步到按账号隔离的档案库，换账号再换回来不会丢
     if (this.save.owner) Store.archivePut(this.save.owner, this.save);
     if (window.Auth) Auth.sync();
+    // B 站环境（App + 网页）额外推一份到平台云存储，换设备能接着玩
+    if (window.ToyPlatform && ToyPlatform.sdkReady) ToyPlatform.scheduleCloudSave();
   },
 
   /** 加虫币（自动封顶 2199M），返回实际到账 */
@@ -174,7 +177,7 @@ const Game = {
       this.persist();
       setTimeout(() => {
         if (this.state !== 'hangar' || $('#modal').classList.contains('show')) return;
-        UI.toastModal('三个蛆行动',
+        UI.toastModal('三条蛆行动',
           `三条蛆，每次只派一条，没有队友。<br>
           ① 选蛆　② 搜物资　③ 打或躲　④ 撤离<br>
           阵亡会丢安全箱外的物资，干员进医疗舱。<br>
@@ -430,6 +433,8 @@ const Game = {
   },
 
   simulate(g, dt) {
+    // 记录本帧 dt，供渲染层做插值用（队友同步的平滑步长）
+    g._lastDt = dt;
     // 联机：向云端推送本机位置（内部已限流）
     if (window.Coop && Coop.isActive()) Coop.pushState(g);
     g.time += dt;
@@ -615,27 +620,33 @@ const Game = {
     this.feed('附近没有可交互的东西', '');
   },
 
-  openContainer(g, c) {
+  /**
+   * 打开容器。
+   * @param {boolean} forceUnlock 撬锁完成时由 updateCracking 传 true，
+   *   跳过「开始撬锁」分支直接开箱。否则保险箱第一次调用只会启动撬锁。
+   */
+  openContainer(g, c, forceUnlock) {
     if (c.done) return;
-    // 保险箱：需要持续撬锁，不能一按就开
-    if (c.lock && !c.cracking) {
-      c.cracking = true; c.crackT = 0;
-      g.cracking = c;
-      this.feed('正在撬锁…保持不动', 'gold');
-      // 撬锁噪音惊动附近敌人（投喂 AI 实际读取的状态字段）
-      for (const e of g.enemies) {
-        if (!e.alive) continue;
-        if (dist(e.x, e.y, c.x, c.y) > BAL.SAFE_LOUD_RADIUS) continue;
-        e.state = 'chase';
-        e.stateT = 3.5;
-        e.searchT = 5;
-        e.alertT = Math.max(e.alertT || 0, 3);
-        e.lastSeen = { x: c.x, y: c.y };
-        e.target = g.active;
+    if (c.lock && !forceUnlock) {
+      if (!c.cracking) {
+        // 开始撬锁
+        c.cracking = true; c.crackT = 0;
+        g.cracking = c;
+        this.feed('正在撬锁…保持不动', 'gold');
+        // 撬锁噪音惊动附近敌人（投喂 AI 实际读取的状态字段）
+        for (const e of g.enemies) {
+          if (!e.alive) continue;
+          if (dist(e.x, e.y, c.x, c.y) > BAL.SAFE_LOUD_RADIUS) continue;
+          e.state = 'chase';
+          e.stateT = 3.5;
+          e.searchT = 5;
+          e.alertT = Math.max(e.alertT || 0, 3);
+          e.lastSeen = { x: c.x, y: c.y };
+          e.target = g.active;
+        }
       }
-      return;
+      return;  // 撬锁中或刚开始，都不立即开箱
     }
-    if (c.lock && c.cracking) return;
     c.done = true; c.opened = true;
     g.containersOpened++;
     const rar = this.rollRarity(c);
@@ -669,10 +680,17 @@ const Game = {
     if (!c) return;
     const a = g.active;
     if (!a || !a.alive || c.done) { g.cracking = null; if (c) c.cracking = false; return; }
-    // 距离太远或被拉走就中断
+    // 距离太远就中断
     if (dist(a.x, a.y, c.x, c.y) > 90) {
       c.cracking = false; c.crackT = 0; g.cracking = null;
-      this.feed('撬锁中断', '');
+      this.feed('撬锁中断 · 离保险箱太远', '');
+      return;
+    }
+    // 要求「保持不动」：玩家正在移动或有明显速度时中断
+    const speed = Math.hypot(a.vx || 0, a.vy || 0);
+    if (a.moving || speed > 18) {
+      c.cracking = false; c.crackT = 0; g.cracking = null;
+      this.feed('撬锁中断 · 需要站定不动', '');
       return;
     }
     c.crackT += dt;
@@ -680,7 +698,8 @@ const Game = {
       c.cracking = false;
       g.cracking = null;
       Audio2.play('reload');
-      this.openContainer(g, c);
+      // 传 true：告诉 openContainer 撬锁已完成，直接开箱
+      this.openContainer(g, c, true);
     }
   },
 
@@ -1263,8 +1282,7 @@ const Game = {
 
   toggleMute() {
     const on = Audio2.toggleMute();
-    const btn = $('#btn-mute');
-    if (btn) btn.textContent = on ? '音效 开' : '音效 关';
+    $$('#help-mute').forEach(btn => { btn.textContent = on ? '音效 开' : '音效 关'; });
     if (this.g) this.feed(on ? '音效已开启' : '音效已关闭', '');
   },
 
@@ -1350,8 +1368,6 @@ const Game = {
       UI.openShop(this.save, () => { this.persist(); UI.renderHangar(this.save); });
     };
     $('#btn-hangar-help').onclick = () => UI.showHelp();
-    const coopBtn = $('#btn-hangar-coop');
-    if (coopBtn) coopBtn.onclick = () => Coop.openPanel();
     $('#btn-hangar-stash').onclick = () => UI.openStash(this.save);
     const hangarGearBtn = document.querySelector('#btn-hangar-gear');
     if (hangarGearBtn) hangarGearBtn.onclick = () => GearUI.open(this.save);
@@ -1359,7 +1375,6 @@ const Game = {
     if (hangarModBtn) hangarModBtn.onclick = () => { Audio2.play('ui'); ModUI.open(this.save); };
     $('#btn-hangar-market').onclick = () => UI.openMarket(this.save);
     $('#btn-hangar-redeem').onclick = () => UI.openRedeem(this.save);
-    $('#btn-hangar-theme').onclick = () => UI.cycleBgTheme();
     $('#tut-next').onclick = () => UI.nextTutorial();
     $('#tut-skip').onclick = () => UI.endTutorial();
     $('#btn-model').onclick = () => UI.openModel();
@@ -1370,7 +1385,6 @@ const Game = {
     };
     const creditChip = $('#credit-chip') || $('#dh-credits');
     if (creditChip) creditChip.onclick = creditToggle;
-    $('#btn-mute').onclick = () => this.toggleMute();
     $('#btn-hangar-reset').onclick = () => {
       UI.toastModal('重置档案', '这会清空所有虫币、装备与仓库记录，无法恢复。<br><br>' +
         '<button class="btn btn-primary" onclick="Game.doReset()">确认重置</button>');

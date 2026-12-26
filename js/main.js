@@ -8,6 +8,11 @@
 
   function boot() {
     Game.init();
+    // B 站环境探测：必须在 Auth.init() 之前跑完，
+    // 否则 auth 里的 tryToyAutoEnter 会看到 sdk === null 而直接跳过
+    if (window.ToyPlatform) {
+      ToyPlatform.init().catch(function () { });
+    }
     Auth.init();
     MobileControls.init();
     Game.lastT = performance.now();
@@ -49,7 +54,7 @@
     if ('ontouchstart' in window && innerWidth < 900 && !MobileControls.active) {
       setTimeout(() => {
         if (Game.state === 'title') {
-          UI.toastModal('建议使用键鼠', '《三个蛆行动》需要键盘与鼠标；手机端请横屏，并确认 /?mobile=1 可开启虚拟按键。');
+          UI.toastModal('建议使用键鼠', '《三条蛆行动》需要键盘与鼠标；手机端请横屏，并确认 /?mobile=1 可开启虚拟按键。');
         }
       }, 600);
     }

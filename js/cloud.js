@@ -5,8 +5,8 @@
 'use strict';
 
 const CLOUD_CONFIG = {
-  url: 'https://hfighghwenywrjwosvul.supabase.co',
-  anonKey: 'sb_publishable_-aiiUsXxZiSWFTVkIdZk1w_wSYB4LAO'
+  url: 'https://xhnynlvdtwpokpzqwqsc.supabase.co',
+  anonKey: 'sb_publishable_PoKnPkXMSmsCUao9VLuKOQ_QEzRpy7m'
 };
 
 const Cloud = {

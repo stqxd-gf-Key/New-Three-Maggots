@@ -89,7 +89,7 @@ const UI = {
     this.applyBgTheme(Game.save);
     this.syncBgSwatches();
     Audio2.play('ui');
-    const btn = $('#btn-hangar-theme');
+    const btn = $('#help-theme');
     if (btn) {
       btn.textContent = t.name;
       clearTimeout(this._themeT);
@@ -173,6 +173,7 @@ const UI = {
 
   renderHangar(save) {
     this.syncModeButtons();
+    this.renderNotice(save);
     setText('#hangar-credits', this.creditText(save.credits));
     const chip = $('#credit-chip') || $('#dh-credits');
     if (chip) chip.title = '精确：◇' + fmt(save.credits) + ' / 上限 ' + this.capLabel() + ' · 点击切换' + (this.exactCredits ? '为缩写' : '为精确数值');
@@ -188,6 +189,42 @@ const UI = {
     this.renderPrep(save);
     this.updateDeployBar(save);
     // 地图锁定检查
+  },
+
+  /* ---------- 系统公告 ---------- */
+  /** 当前应该显示的公告（取最新一条未关闭且未过期的） */
+  activeNotice(save) {
+    if (typeof NOTICES === 'undefined' || !NOTICES.length) return null;
+    const closed = (save && save.noticesClosed) || [];
+    const today = new Date().toISOString().slice(0, 10);
+    for (const n of NOTICES) {
+      if (closed.indexOf(n.id) >= 0) continue;
+      if (n.until && today > n.until) continue;
+      return n;
+    }
+    return null;
+  },
+
+  renderNotice(save) {
+    const bar = $('#notice-bar');
+    if (!bar) return;
+    const n = this.activeNotice(save);
+    if (!n) { bar.hidden = true; return; }
+    bar.hidden = false;
+    bar.className = 'notice-bar notice-' + (n.level || 'info');
+    const body = $('#notice-body');
+    if (body) body.textContent = n.text;
+    const close = $('#notice-close');
+    if (close) close.onclick = () => this.dismissNotice(n.id);
+  },
+
+  dismissNotice(id) {
+    const save = Game.save;
+    if (!save) return;
+    save.noticesClosed = save.noticesClosed || [];
+    if (save.noticesClosed.indexOf(id) < 0) save.noticesClosed.push(id);
+    Game.persist();
+    this.renderNotice(save);
   },
 
   renderWormCards(save) {
@@ -1422,17 +1459,40 @@ const UI = {
     if (this._modelRAF) { cancelAnimationFrame(this._modelRAF); this._modelRAF = 0; }
     setTimeout(() => this.maybeTutorial(), 300);
   },
-  toastModal(title, body) {
+  /**
+   * 通用提示框。
+   * action 可选：{ text, onClick } —— 渲染成一个额外的强调按钮。
+   * 用来承载「去找这条视频」之类的跳转入口，跳转必须在点击回调里同步执行。
+   */
+  toastModal(title, body, action) {
     $('#modal-title').textContent = title;
+    const act = action && action.text
+      ? `<button class="btn btn-primary" id="modal-action-btn" style="margin-right:8px">${action.text}</button>`
+      : '';
     $('#modal-body').innerHTML = `<div style="font-family:var(--font-cn);font-size:13px;line-height:2;color:#a7b09f">${body}</div>
-      <div style="text-align:right;margin-top:18px"><button class="btn btn-primary" onclick="UI.hideModal()">知道了</button></div>`;
+      <div style="text-align:right;margin-top:18px">${act}<button class="btn btn-ghost" onclick="UI.hideModal()">知道了</button></div>`;
     this.showModal();
+    if (action && action.text && typeof action.onClick === 'function') {
+      const btn = $('#modal-action-btn');
+      if (btn) {
+        btn.addEventListener('click', () => {
+          // 同步调用，保住用户手势
+          try { action.onClick(); } catch (e) { }
+        });
+      }
+    }
   },
 
   showHelp() {
     $('#modal-title').textContent = '操作手册 · 特勤处';
     $('#modal-body').innerHTML = `
       <div class="help-section">
+        <h3>设置</h3>
+        <div class="help-grid">
+          <div><b>音效</b><button class="btn btn-ghost" id="help-mute" type="button">音效 ${Audio2.enabled ? '开' : '关'}</button><p>点击切换全部音效与音乐，也可按 <kbd>M</kbd>。</p></div>
+          <div><b>联机</b><button class="btn btn-ghost" id="help-coop" type="button">联机</button><p>创建 / 加入房间，和队友合作行动。</p></div>
+          <div><b>换色</b><button class="btn btn-ghost" id="help-theme" type="button">换色</button><p>一键切换下一套背景配色；更多配色见下方「背景颜色」。</p></div>
+        </div>
         <h3>行动目标（单人渗透）</h3>
         <p>在大厅选一条蛆 → 进入战区 → 搜刮物资 → 在时限内抵达撤离点并按住 <kbd>F</kbd> 读秒 → 带出的物资折算成虫币。<br>
         没有队友，阵亡即本次行动结束；除安全箱内的物资外全部丢失。</p>
@@ -1512,6 +1572,12 @@ const UI = {
       </div>`;
     this.showModal();
     this.applyKeyHints(Game.save);
+    const helpMute = $('#help-mute');
+    if (helpMute) helpMute.onclick = () => Game.toggleMute();
+    const helpCoop = $('#help-coop');
+    if (helpCoop) helpCoop.onclick = () => Coop.openPanel();
+    const helpTheme = $('#help-theme');
+    if (helpTheme) helpTheme.onclick = () => this.cycleBgTheme();
     $$('.key-btn').forEach(btn => btn.onclick = () => {
       const action = btn.dataset.keybind;
       const msg = $('#key-msg');
@@ -1634,7 +1700,7 @@ const UI = {
         this.renderHangar(Game.save);
         this.toastModal('存档已导入', `虫币 ◇${fmtMoney(s.credits)} · 行动 ${s.stats.raids} 次 · 仓库 ${(s.stash || []).length} 件。`);
       } catch (e) {
-        this.toastModal('导入失败', '文件不是有效的《三个蛆行动》存档：' + e.message);
+        this.toastModal('导入失败', '文件不是有效的《三条蛆行动》存档：' + e.message);
       }
     };
     reader.onerror = () => this.toastModal('导入失败', '读不了这个文件。');

@@ -163,9 +163,21 @@ const MapGen = {
       let kd = rng.pick(kinds);
       const deco = map.palette.deco;
       if (deco === 'flesh' || deco === 'vein') kd = rng.chance(.55) ? 'egg' : kd;
-      if (kd === 'safe' && !rng.chance(.35)) kd = 'server';
+      // 保险箱：抽中即保留（原来的 35% 二次判定太低，整图常常一个都没有）
       if (kd === 'egg' && deco !== 'flesh' && deco !== 'vein' && !rng.chance(.25)) kd = 'medical';
       containers.push(this.makeContainer(kd, p.x, p.y, rng));
+    }
+    // 保底：每张图至少 2 个保险箱
+    const SAFE_MIN = Math.max(2, Math.round(count * 0.06));
+    let safeCount = containers.filter(c => c.lock).length;
+    let guard = 0;
+    while (safeCount < SAFE_MIN && guard++ < 200) {
+      const idx = Math.floor(rng() * containers.length);
+      const target = containers[idx];
+      if (!target || target.lock) continue;
+      const repl = this.makeContainer('safe', target.x, target.y, rng);
+      containers[idx] = repl;
+      safeCount++;
     }
     // 保证每个撤离房间至少一个高价值容器
     for (const z of extracts) {

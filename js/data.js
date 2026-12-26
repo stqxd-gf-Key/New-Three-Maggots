@@ -3,6 +3,20 @@
    ========================================================= */
 'use strict';
 
+/* 系统公告：显示在大厅顶栏下方，玩家可手动关闭
+   id     —— 唯一标识，改内容要同时改 id，否则已关闭的玩家看不到新公告
+   text   —— 公告正文
+   level  —— info / warn / danger，决定配色
+   until  —— 可选，到期日 YYYY-MM-DD，过期自动不再显示 */
+const NOTICES = [
+  {
+    id: 'site-move-2027-111',
+    text: '新网站：stqxda.dpdns.org。2026年12月15日旧地址将停止更新，请留意后续公告。',
+    level: 'warn',
+    until: '2026-12-16'
+  }
+];
+
 const BAL = {
   TILE: 40,
   START_CREDITS: 990000,
@@ -80,7 +94,7 @@ const WEAPONS = {
     stats: { 伤害: 66, 射速: 210, 精准: 38, 机动: 44, 弹匣: 8 }
   },
   dmr5: {
-    id: 'dmr5', name: 'DMR-5「长触须」', short: '精确射手步枪', type: 'dmr',
+    id: 'dmr5', name: 'DMR-5188「长触须」', short: '精确射手步枪', type: 'dmr',
     w: 58, rpm: 190, mag: 10, reload: 2.4, spread: 0.7, pellets: 1, range: 1150, speed: 3200,
     pen: 1.4, recoil: 4.0, sound: 'shot_sniper', value: 3600, auto: false,
     desc: '从钟楼上往下看，白蛆只是慢动作的白色标点。',
@@ -108,7 +122,7 @@ const WEAPONS = {
     stats: { 伤害: 19, 射速: 300, 精准: 60, 机动: 95, 弹匣: 12 }
   },
   knife: {
-    id: 'knife', name: '蛆刀「最后一口」', short: '近战', type: 'knife',
+    id: 'knife', name: '蛆刀「战术匕首」', short: '近战', type: 'knife',
     w: 48, rpm: 170, mag: 0, reload: 0, spread: 0, pellets: 1, range: 58, speed: 0,
     pen: 1, recoil: .6, sound: 'hit', value: 0, auto: true, hidden: true,
     desc: '跑刀模式专用。没有子弹，只有一口咬下去的决心。',

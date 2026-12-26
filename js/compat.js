@@ -1,4 +1,4 @@
-/* =========================================================
+﻿/* =========================================================
    兼容层 —— 让老浏览器（Windows 7 的 IE11 / 旧内核）也能跑
    ---------------------------------------------------------
    Win7 上能用的浏览器大致三类：
@@ -453,6 +453,367 @@
   if (typeof global.URL.createObjectURL === 'undefined' && global.URL) {
     // 不支持时导出存档会退化成 data URI（见 ui.js 的兜底）
     global.URL.createObjectURL = null;
+  }
+
+  /* =========================================================
+     IE7 / IE8 专用：补齐最基础的三个 API
+     ---------------------------------------------------------
+     IE7 没有 querySelector / classList / addEventListener，
+     而游戏里这三样被用了 250+ 次。不补的话：
+       · 登录界面能显示（纯 HTML）
+       · 但一操作就抛 "Object doesn't support this property"
+       · 表现就是「能登录，进去啥也干不了」
+     ========================================================= */
+
+  /* ---------- querySelector / querySelectorAll ---------- */
+  // 优先用 IE8+ 自带的；IE7 只能用选择器引擎，这里实现常用的那部分
+  if (typeof global.document !== 'undefined' && !global.document.querySelector) {
+    var _qs_findAll = function (root, sel) {
+      sel = String(sel).replace(/^\s+|\s+$/g, '');
+      var out = [];
+      // 支持：「.class」「#id」「tag」「[attr=value]」「.a .b」「.a > .b」的简化版
+      var groups = sel.split(',');
+      for (var g = 0; g < groups.length; g++) {
+        var part = groups[g].replace(/^\s+|\s+$/g, '');
+        if (!part) continue;
+        // 取最后一个 token 作为实际匹配条件
+        var tokens = part.split(/\s+/);
+        var last = tokens[tokens.length - 1].replace(/^>\s*/, '');
+        var all = root.getElementsByTagName('*');
+        for (var i = 0; i < all.length; i++) {
+          if (_qs_match(all[i], last) && out.indexOf(all[i]) < 0) out.push(all[i]);
+        }
+      }
+      return out;
+    };
+    var _qs_match = function (el, sel) {
+      if (!el || el.nodeType !== 1) return false;
+      var m;
+      // #id
+      if ((m = sel.match(/^#([\w-]+)$/))) return el.id === m[1];
+      // .class（支持多个 .a.b）
+      if (sel.length && sel.charAt(0) === '.' && sel.indexOf('.') === 0) {
+        var cls = sel.split('.').filter(function (x) { return x; });
+        var hit = true;
+        for (var i = 0; i < cls.length; i++) {
+          if (!_hasClass(el, cls[i])) { hit = false; break; }
+        }
+        return hit;
+      }
+      // tag.class / tag#id
+      if ((m = sel.match(/^([\w-]+)([.#][\w-]+)?$/))) {
+        if (el.tagName.toLowerCase() !== m[1].toLowerCase()) return false;
+        if (!m[2]) return true;
+        if (m[2].charAt(0) === '.') return _hasClass(el, m[2].slice(1));
+        return el.id === m[2].slice(1);
+      }
+      // [attr=value] / [attr]
+      if ((m = sel.match(/^\[([\w-]+)(?:=(?:"([^"]*)"|'([^']*)'|([^\]]*)))?\]$/))) {
+        var v = el.getAttribute(m[1]);
+        if (v === null) return false;
+        var want = m[2] !== undefined ? m[2] : (m[3] !== undefined ? m[3] : m[4]);
+        return want === undefined ? true : String(v) === String(want);
+      }
+      return false;
+    };
+    var _hasClass = function (el, name) {
+      if (!el || !el.className) return false;
+      var re = new RegExp('(^|\\s)' + name + '(\\s|$)');
+      return re.test(String(el.className).replace(/\s+/g, ' '));
+    };
+    global.__grubHasClass = _hasClass;
+
+    if (global.Element && global.Element.prototype) {
+      global.Element.prototype.querySelector = function (sel) {
+        var r = _qs_findAll(this, sel);
+        var el = r.length ? r[0] : null;
+        return (el && global.__grubEnsureClassList) ? global.__grubEnsureClassList(el) : el;
+      };
+      global.Element.prototype.querySelectorAll = function (sel) {
+        var r = _qs_findAll(this, sel);
+        if (global.__grubEnsureClassList) {
+          for (var i = 0; i < r.length; i++) global.__grubEnsureClassList(r[i]);
+        }
+        return r;
+      };
+    }
+    if (global.document) {
+      global.document.querySelector = function (sel) {
+        var r = _qs_findAll(global.document, sel);
+        var el = r.length ? r[0] : null;
+        return (el && global.__grubEnsureClassList) ? global.__grubEnsureClassList(el) : el;
+      };
+      global.document.querySelectorAll = function (sel) {
+        var r = _qs_findAll(global.document, sel);
+        // 返回数组（IE7 没有 NodeList.forEach，数组更稳）
+        if (global.__grubEnsureClassList) {
+          for (var i = 0; i < r.length; i++) global.__grubEnsureClassList(r[i]);
+        }
+        return r;
+      };
+    }
+  }
+
+  /* ---------- classList ---------- */
+  // IE7/IE8 没有 classList，游戏里用了 90+ 次（is-active / show / selected…）
+  // 注意：IE7 连 global.Element 这个构造器都没有，所以不能拿它当开关，
+  // 改成检测「document 存在 且 元素确实没有 classList」。
+  if (typeof global.document !== 'undefined' &&
+      !(global.document.body && global.document.body.classList)) {
+    var _clRead = function (el) {
+      return String(el.className || '').replace(/^\s+|\s+$/g, '');
+    };
+    var _clWrite = function (el, arr) {
+      el.className = arr.join(' ');
+    };
+    var _clSplit = function (s) {
+      return s ? s.replace(/\s+/g, ' ').split(' ') : [];
+    };
+    var ClassList = function (el) { this._el = el; };
+    ClassList.prototype.add = function () {
+      var arr = _clSplit(_clRead(this._el));
+      for (var i = 0; i < arguments.length; i++) {
+        if (arr.indexOf(arguments[i]) < 0) arr.push(arguments[i]);
+      }
+      _clWrite(this._el, arr);
+    };
+    ClassList.prototype.remove = function () {
+      var arr = _clSplit(_clRead(this._el));
+      for (var i = 0; i < arguments.length; i++) {
+        var k = arr.indexOf(arguments[i]);
+        if (k >= 0) arr.splice(k, 1);
+      }
+      _clWrite(this._el, arr);
+    };
+    ClassList.prototype.contains = function (name) {
+      return _clSplit(_clRead(this._el)).indexOf(name) >= 0;
+    };
+    ClassList.prototype.toggle = function (name, force) {
+      var has = this.contains(name);
+      var want = force === undefined ? !has : !!force;
+      if (want && !has) this.add(name);
+      else if (!want && has) this.remove(name);
+      return want;
+    };
+    ClassList.prototype.item = function (i) {
+      return _clSplit(_clRead(this._el))[i] || null;
+    };
+    // ---- 把 classList 挂到元素上 ----
+    // IE7 的 Object.defineProperty 不能给 JS 对象加 getter，
+    // Element.prototype 也不是可枚举扩展对象，所以采用「取到元素就挂上」的策略：
+    // 劫持 getElementById / getElementsByTagName / createElement，
+    // 返回前统一 ensureClassList(el)。游戏里所有元素都从这几个入口拿到。
+    var _ensureCL = function (el) {
+      if (el && el.nodeType === 1 && !el.classList) {
+        try { el.classList = new ClassList(el); } catch (e) { }
+      }
+      return el;
+    };
+    global.__grubEnsureClassList = _ensureCL;
+
+    var _hookDoc = function (doc) {
+      if (!doc || doc.__grubHooked) return;
+      doc.__grubHooked = true;
+      var _gebi = doc.getElementById;
+      doc.getElementById = function (id) { return _ensureCL(_gebi.call(doc, id)); };
+      var _gce = doc.createElement;
+      doc.createElement = function (tag) { return _ensureCL(_gce.call(doc, tag)); };
+      var _gebtn = doc.getElementsByTagName;
+      doc.getElementsByTagName = function (t) {
+        var list = _gebtn.call(doc, t);
+        if (list && !list.__grubWrapped) {
+          list.__grubWrapped = true;
+          var _item = list.item;
+          // NodeList 上做延迟包装：item(i) 返回时挂 classList
+          try {
+            list.item = function (i) { return _ensureCL(_item ? _item.call(list, i) : list[i]); };
+          } catch (e) { }
+        }
+        return list;
+      };
+    };
+    if (global.document) _hookDoc(global.document);
+  }
+
+  /* ---------- addEventListener / removeEventListener ---------- */
+  // IE7/IE8 只有 attachEvent/detachEvent，事件对象也不一样（window.event）
+  // IE7 没有 Element 构造器，所以改用「document.body 没这个方法」来判断
+  var _needEvtShim = typeof global.document !== 'undefined' &&
+    !(global.document.body && global.document.body.addEventListener);
+  if (_needEvtShim) {
+    var _evtGuid = 0;
+    // 元素级：给每个元素单独挂（IE7 没有 Element.prototype 可用）
+    var _ensureEvt = function (el) {
+      if (!el || el.nodeType !== 1 || el.addEventListener) return el;
+      el.addEventListener = function (type, listener, options) {
+        var self = this;
+        if (!listener) return;
+        if (!listener.__grubWraps) listener.__grubWraps = {};
+        var key = type + '__' + (++_evtGuid);
+        var wrap = function () {
+          var e = global.event || {};
+          try {
+            if (e.target === undefined) e.target = e.srcElement || self;
+            if (e.preventDefault === undefined) e.preventDefault = function () { e.returnValue = false; };
+            if (e.stopPropagation === undefined) e.stopPropagation = function () { e.cancelBubble = true; };
+            if (e.which === undefined) e.which = e.keyCode || e.charCode || 0;
+          } catch (err) { }
+          listener.call(self, e);
+        };
+        listener.__grubWraps[key] = wrap;
+        self.attachEvent('on' + type, wrap);
+      };
+      el.removeEventListener = function (type, listener) {
+        if (!listener || !listener.__grubWraps) return;
+        for (var k in listener.__grubWraps) {
+          if (k.indexOf(type + '__') === 0) {
+            try { this.detachEvent('on' + type, listener.__grubWraps[k]); } catch (e) { }
+            delete listener.__grubWraps[k];
+          }
+        }
+      };
+      return el;
+    };
+    global.__grubEnsureEvents = _ensureEvt;
+    // 和 classList 一样，从 document 的几个入口统一挂上
+    if (global.document) {
+      var _d2 = global.document;
+      var _g2 = _d2.getElementById, _c2 = _d2.createElement;
+      _d2.getElementById = function (id) { return _ensureEvt(_g2.call(_d2, id)); };
+      _d2.createElement = function (t) { return _ensureEvt(_c2.call(_d2, t)); };
+    }
+    // window 级
+    if (global.attachEvent) {
+      global.addEventListener = function (type, listener) {
+        if (!listener) return;
+        if (!listener.__grubWraps) listener.__grubWraps = {};
+        var key = type + '__' + (++_evtGuid);
+        var wrap = function () {
+          var e = global.event || {};
+          try {
+            if (e.preventDefault === undefined) e.preventDefault = function () { e.returnValue = false; };
+            if (e.stopPropagation === undefined) e.stopPropagation = function () { e.cancelBubble = true; };
+            if (e.which === undefined) e.which = e.keyCode || e.charCode || 0;
+            if (e.target === undefined) e.target = e.srcElement;
+          } catch (err) { }
+          listener.call(global, e);
+        };
+        listener.__grubWraps[key] = wrap;
+        global.attachEvent('on' + type, wrap);
+      };
+      global.removeEventListener = function (type, listener) {
+        if (!listener || !listener.__grubWraps) return;
+        for (var k in listener.__grubWraps) {
+          if (k.indexOf(type + '__') === 0) {
+            try { global.detachEvent('on' + type, listener.__grubWraps[k]); } catch (e) { }
+            delete listener.__grubWraps[k];
+          }
+        }
+      };
+    }
+  }
+
+  /* ---------- 其它 IE7 缺失的基础 API ---------- */
+  // Array.prototype.indexOf（游戏里 indexOf 用得很多）
+  if (!Array.prototype.indexOf) {
+    Array.prototype.indexOf = function (v, from) {
+      for (var i = from || 0; i < this.length; i++) if (this[i] === v) return i;
+      return -1;
+    };
+  }
+  // Array.prototype.filter / map
+  if (!Array.prototype.filter) {
+    Array.prototype.filter = function (fn, thisArg) {
+      var out = [];
+      for (var i = 0; i < this.length; i++) if (fn.call(thisArg, this[i], i, this)) out.push(this[i]);
+      return out;
+    };
+  }
+  if (!Array.prototype.forEach) {
+    Array.prototype.forEach = function (fn, thisArg) {
+      for (var i = 0; i < this.length; i++) fn.call(thisArg, this[i], i, this);
+    };
+  }
+  if (!Array.prototype.map) {
+    Array.prototype.map = function (fn, thisArg) {
+      var out = [];
+      for (var i = 0; i < this.length; i++) out.push(fn.call(thisArg, this[i], i, this));
+      return out;
+    };
+  }
+  if (!Array.prototype.some) {
+    Array.prototype.some = function (fn, thisArg) {
+      for (var i = 0; i < this.length; i++) if (fn.call(thisArg, this[i], i, this)) return true;
+      return false;
+    };
+  }
+  // Object.keys（IE7 没有；游戏里到处在用）
+  if (!Object.keys) {
+    Object.keys = function (o) {
+      var out = [];
+      if (o == null) throw new TypeError('Object.keys: 参数为空');
+      for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) out.push(k);
+      return out;
+    };
+  }
+  // Function.prototype.bind
+  if (!Function.prototype.bind) {
+    Function.prototype.bind = function (thisArg) {
+      var fn = this;
+      var pre = Array.prototype.slice.call(arguments, 1);
+      return function () {
+        return fn.apply(thisArg, pre.concat(Array.prototype.slice.call(arguments)));
+      };
+    };
+  }
+  // Date.now
+  if (!Date.now) Date.now = function () { return new Date().getTime(); };
+  // Array.isArray
+  if (!Array.isArray) {
+    Array.isArray = function (a) { return Object.prototype.toString.call(a) === '[object Array]'; };
+  }
+  // JSON（IE7 完全没有）
+  if (typeof global.JSON === 'undefined') {
+    global.JSON = {
+      parse: function (s) {
+        if (s === '' || s == null) throw new SyntaxError('JSON.parse: 空字符串');
+        // 用 Function 构造，避免 eval 的严格模式问题
+        return (new Function('return (' + s + ')'))();
+      },
+      stringify: function (v) {
+        var t = typeof v;
+        if (v === null) return 'null';
+        if (t === 'number') return isFinite(v) ? String(v) : 'null';
+        if (t === 'boolean') return String(v);
+        if (t === 'string') {
+          return '"' + v.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
+            .replace(/\n/g, '\\n').replace(/\r/g, '\\r').replace(/\t/g, '\\t')
+            .replace(/[\u0000-\u001f]/g, function (c) {
+              return '\\u' + ('0000' + c.charCodeAt(0).toString(16)).slice(-4);
+            }) + '"';
+        }
+        if (t === 'function' || t === 'undefined') return undefined;
+        if (Object.prototype.toString.call(v) === '[object Array]') {
+          var arr = [];
+          for (var i = 0; i < v.length; i++) {
+            var sv = global.JSON.stringify(v[i]);
+            arr.push(sv === undefined ? 'null' : sv);
+          }
+          return '[' + arr.join(',') + ']';
+        }
+        var parts = [];
+        for (var k in v) {
+          if (!Object.prototype.hasOwnProperty.call(v, k)) continue;
+          var sv2 = global.JSON.stringify(v[k]);
+          if (sv2 !== undefined) parts.push(global.JSON.stringify(k) + ':' + sv2);
+        }
+        return '{' + parts.join(',') + '}';
+      }
+    };
+  }
+  // String.prototype.trim
+  if (!String.prototype.trim) {
+    String.prototype.trim = function () { return this.replace(/^[\s\uFEFF\xA0]+|[\s\uFEFF\xA0]+$/g, ''); };
   }
 
   /* ---------- 标记：方便在调试面板确认补丁已加载 ---------- */
